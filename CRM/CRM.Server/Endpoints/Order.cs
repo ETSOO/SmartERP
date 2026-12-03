@@ -15,6 +15,9 @@ namespace CRM.Server.Endpoints
         {
             var g = builder.MapGroup("Order");
 
+            g.MapPut("Copy/{id:long}", (IOrderService service, long id, CancellationToken cancellationToken) => service.CopyAsync(id, cancellationToken))
+                .WithDescription("Copy order / 复制订单").WithTags("Order");
+
             g.MapPost("Create", (IOrderService service, OrderCreateRQ rq, CancellationToken cancellationToken) => service.CreateAsync(rq, cancellationToken))
                 .WithDescription("Create order / 创建订单").WithTags("Order");
 
@@ -35,6 +38,9 @@ namespace CRM.Server.Endpoints
 
             g.MapPost("Query", (IOrderService service, OrderQueryRQ rq, CancellationToken cancellationToken) => service.QueryAsync(rq, cancellationToken))
                 .WithDescription("Query order info / 查询订单信息").WithTags("Order");
+
+            g.MapGet("OrderAgainRead/{id:long}", (IOrderService service, long id, CancellationToken cancellationToken) => service.OrderAgainRead(id, cancellationToken))
+                .WithDescription("Get order again info / 获取再来一单信息").WithTags("Order");
 
             g.MapGet("Read/{id:long}", (IOrderService service, long id, CancellationToken cancellationToken) => service.ReadAsync(id, cancellationToken))
                 .WithDescription("Get order info / 获取订单信息").WithTags("Order");

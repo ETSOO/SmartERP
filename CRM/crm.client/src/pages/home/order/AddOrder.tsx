@@ -4,6 +4,7 @@ import {
   HBox,
   InputField,
   MenuButton,
+  MoneyInputField,
   MoneyText,
   NotificationMUDataMethods,
   NotificationMUDataProps,
@@ -64,6 +65,25 @@ function formatName(data: QueryForSaleData) {
   return data.assignedId ? `${data.assignedId} - ${data.name}` : data.name;
 }
 
+function formatBestPrice(data: QueryForSaleData, price: number) {
+  return price < data.retailPrice ? (
+    <Typography
+      variant="caption"
+      sx={{ textDecoration: "line-through", marginLeft: 0.5 }}
+    >
+      {app.formatNumber(data.retailPrice)}
+    </Typography>
+  ) : (
+    ""
+  );
+}
+
+function formatUnit(data: QueryForSaleData) {
+  return data.assetQty && data.assetQty > 1
+    ? `${data.assetQty} ${data.unitName}`
+    : data.unitName;
+}
+
 function formatPriceLine(
   data: QueryForSaleData,
   currencySymbol?: string,
@@ -74,18 +94,7 @@ function formatPriceLine(
     <Typography variant="body2">
       {currencySymbol}
       {app.formatNumber(price)}
-      {price < data.retailPrice ? (
-        <Typography
-          variant="caption"
-          sx={{ textDecoration: "line-through", marginLeft: 0.5 }}
-        >
-          {app.formatNumber(data.retailPrice)}
-        </Typography>
-      ) : (
-        ""
-      )}{" "}
-      / {data.assetQty && data.assetQty > 1 ? `${data.assetQty}` : ""}
-      {data.unitName}
+      {formatBestPrice(data, price)} / {formatUnit(data)}
     </Typography>
   );
 }
@@ -112,9 +121,10 @@ function AddItem({
     "title"
   );
 
-  const price = app.order.getPrice(data);
-
   // States
+  const [price, setPrice] = React.useState(
+    line?.price ?? app.order.getPrice(data)
+  );
   const [qty, setQty] = React.useState<number | null>(
     line?.qty ?? data.minQty ?? 1
   );
@@ -127,7 +137,7 @@ function AddItem({
   const modifiersRef =
     React.useRef<CustomFieldRef<Record<string, unknown>>>(null);
 
-  const amount = price * (qty ?? 0);
+  const amount = isNaN(price) || qty == null ? 0 : price * qty;
   const pamount = promotions.reduce((sum, p) => sum + p.amount, 0);
 
   function changeQty(value: number | null) {
@@ -233,7 +243,18 @@ function AddItem({
               gap: 1
             }}
           >
-            {formatPriceLine(data, currencySymbol, price)}
+            <MoneyInputField
+              size="small"
+              symbol={currencySymbol}
+              endSymbol={"/ " + formatUnit(data)}
+              value={isNaN(price) ? "" : price.toString()}
+              required
+              onChange={(e) => {
+                const value = parseFloat(e.target.value);
+                setPrice(value);
+              }}
+              helperText={formatBestPrice(data, price)}
+            />
             <Typography variant="body2">x</Typography>
           </Grid>
           <Grid
@@ -382,7 +403,7 @@ function CartList({
               secondaryAction={
                 <VBox sx={{ maxWidth: 140 }}>
                   <HBox sx={{ justifyContent: "flex-end" }}>
-                    {formatPriceLine(product, currencySymbol)}
+                    {formatPriceLine(product, currencySymbol, line.price)}
                   </HBox>
                   <Typography variant="body2" align="right">
                     x {line.qty} ={" "}
@@ -673,12 +694,13 @@ export default function AddOrder() {
             return [...prev];
           } else {
             // Check if product already exists
-            // with same name, description and modifiers
+            // with same name, price, description and modifiers
             const existingItem = prev.find(
               (item) =>
                 item.productId === line.productId &&
                 item.title === line.title &&
                 item.description === line.description &&
+                item.price === line.price &&
                 data.promotions.length === 0 &&
                 JSON.stringify(item.data) === JSON.stringify(line.data)
             );
@@ -968,7 +990,7 @@ export default function AddOrder() {
                   const product = products.find((p) => p.id === line.productId);
                   if (product == null) continue;
 
-                  const price = app.order.getPrice(product);
+                  const price = line.price; // app.order.getPrice(product);
                   const amount = price * line.qty;
 
                   const promotions = OrderUtils.calculatePromotions(

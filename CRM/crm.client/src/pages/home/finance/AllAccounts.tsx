@@ -12,7 +12,8 @@ import React from "react";
 import {
   GridCellRendererProps,
   GridDeletedCellBoxStyle,
-  ScrollerListForwardRef
+  ScrollerListForwardRef,
+  useSearchParamsEx
 } from "@etsoo/react";
 import { useNavigate } from "react-router-dom";
 import { app } from "../../../app/MyApp";
@@ -23,15 +24,21 @@ import { DefaultUI } from "@etsoo/smarterp-core/components";
 import { BoxProps } from "@mui/material/Box";
 import { Permissions } from "@etsoo/smarterp-crm";
 import Fab from "@mui/material/Fab";
+import { AccountKindList, PersonList } from "@etsoo/smarterp-crm/components";
 
 const template = {
+  kind: "number",
   keyword: "string",
-  leaderId: "number"
+  personId: "number"
 } as const satisfies DataTypes.BasicTemplate;
 
 export default function AllAccounts() {
   // Route
   const navigate = useNavigate();
+
+  const { personId } = useSearchParamsEx({
+    personId: "number"
+  });
 
   // Labels
   const labels = app.getLabels(
@@ -91,10 +98,16 @@ export default function AllAccounts() {
       quickAction={(data) => navigate(`./../viewaccount/${data.id}`)}
       fieldTemplate={template}
       fields={(data) => [
+        <AccountKindList search value={data.kind} />,
         <SearchField
           label={labels.keywords}
           name="keyword"
           defaultValue={data.keyword}
+        />,
+        <PersonList
+          label={labels.owner}
+          search
+          idValue={data.personId ?? personId}
         />
       ]}
       loadData={async (data) => {

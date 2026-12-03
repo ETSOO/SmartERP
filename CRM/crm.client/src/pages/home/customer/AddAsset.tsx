@@ -206,7 +206,7 @@ export default function AddAsset() {
           required
           name="sn"
           slotProps={{
-            htmlInput: { maxLength: 256, style: { textTransform: "uppercase" } }
+            htmlInput: { maxLength: 256, style: { textTransform: "lowercase" } }
           }}
           label={labels.sn}
           inputRef={refs.sn}

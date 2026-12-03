@@ -15,11 +15,13 @@ import {
   PromotionCodeCalculation
 } from "@etsoo/smarterp-crm";
 import { app } from "../../../app/MyApp";
+import { useNavigate } from "react-router-dom";
 import Badge from "@mui/material/Badge";
 import IconButton from "@mui/material/IconButton";
 import CelebrationIcon from "@mui/icons-material/Celebration";
 import EditIcon from "@mui/icons-material/Edit";
 import AddIcon from "@mui/icons-material/Add";
+import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import CalculateIcon from "@mui/icons-material/Calculate";
 import PointOfSaleIcon from "@mui/icons-material/PointOfSale";
 import { EntityStatus } from "@etsoo/appscript";
@@ -33,15 +35,20 @@ export type POViewUIProps = {
 };
 
 export function POViewUI(props: POViewUIProps) {
+  // Navigator
+  const navigate = useNavigate();
+
   // Destruct
   const { data, refresh } = props;
 
   const labels = app.getLabels(
     "addPOLine",
     "confirmAction",
+    "copyOrder",
     "description",
     "edit",
     "financeTransactionKindPayment",
+    "orderAgain",
     "promotions",
     "recalculate"
   );
@@ -52,6 +59,7 @@ export function POViewUI(props: POViewUIProps) {
     app.formatMoney(amount, undefined, moneyProps);
 
   const editable = app.owns(Permissions.PO.Edit);
+  const hasAdd = app.owns(Permissions.Order.Add);
 
   return (
     <ViewContainer
@@ -228,6 +236,41 @@ export function POViewUI(props: POViewUIProps) {
                   href={`./../../edit/${item.id}`}
                 >
                   {labels.edit}
+                </ButtonLink>
+              )}
+              {hasAdd && item.discount === 0 && item.lineDiscount === 0 && (
+                <Button
+                  startIcon={<ContentCopyIcon />}
+                  variant="outlined"
+                  onClick={() => {
+                    app.notifier.confirm(
+                      labels.confirmAction.format(labels.copyOrder),
+                      undefined,
+                      async (ok) => {
+                        if (!ok) return;
+
+                        const result = await app.poApi.copy(item.id);
+                        if (result == null) return;
+
+                        if (result.ok && result.data?.id) {
+                          navigate(`./../${result.data.id}`);
+                          return;
+                        }
+
+                        app.alertResult(result);
+                      }
+                    );
+                  }}
+                >
+                  {labels.copyOrder}
+                </Button>
+              )}
+              {hasAdd && (
+                <ButtonLink
+                  variant="contained"
+                  href={`./../../add?poId=${item.id}`}
+                >
+                  {labels.orderAgain}
                 </ButtonLink>
               )}
               {editable && (

@@ -280,21 +280,32 @@ namespace PlatformShared.Extentions
         public static string GetRelatedTarget(this IdentityTypeData data)
         {
             var type = data.IdentityType;
-            var typeMappings = new (IdentityTypeFlags Flag, string Name)[]
+
+            string typeName;
+
+            if (type == IdentityTypeFlags.None)
             {
-                (IdentityTypeFlags.User, Resources.User),
-                (IdentityTypeFlags.Customer, Resources.Customer),
-                (IdentityTypeFlags.Supplier, Resources.Supplier),
-                (IdentityTypeFlags.Org, Resources.Org),
-                (IdentityTypeFlags.None, Resources.Contact)
-            };
+                typeName = Resources.Contact;
+            }
+            else
+            {
+                var typeMappings = new (IdentityTypeFlags Flag, string Name)[]
+                {
+                    (IdentityTypeFlags.User, Resources.User),
+                    (IdentityTypeFlags.Customer, Resources.Customer),
+                    (IdentityTypeFlags.Supplier, Resources.Supplier),
+                    (IdentityTypeFlags.Org, Resources.Org)
+                };
 
-            var types = typeMappings
-                .Where(m => type.HasFlag(m.Flag))
-                .Select(m => m.Name)
-                .ToList();
+                var types = typeMappings
+                    .Where(m => type.HasFlag(m.Flag))
+                    .Select(m => m.Name)
+                    .ToList();
 
-            var label = $"[{string.Join(", ", types)}] {data.Name}";
+                typeName = string.Join(", ", types);
+            }
+
+            var label = $"[{typeName}] {data.Name}";
 
             if (type == IdentityTypeFlags.None && data.Owner != null)
             {

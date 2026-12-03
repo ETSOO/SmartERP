@@ -4,6 +4,7 @@ using com.etsoo.CoreFramework.Models;
 using com.etsoo.CoreFramework.User;
 using com.etsoo.Database;
 using com.etsoo.Utils.Actions;
+using com.etsoo.Utils.Serialization;
 using com.etsoo.Utils.String;
 using CRM.Server.Application;
 using CRM.Server.Dto;
@@ -13,7 +14,6 @@ using CRM.Server.RQ.Product;
 using CRM.Server.RQ.Supplier;
 using Microsoft.EntityFrameworkCore;
 using PlatformShared.CrmMessages;
-using PlatformShared.CrmMessages.Order;
 using PlatformShared.CrmMessages.PO;
 using PlatformShared.Database;
 using PlatformShared.Database.Models;
@@ -58,7 +58,7 @@ namespace CRM.Server.Services
 
         IActionResult CreateNoValidDataResult(string field, decimal targetValue, decimal currentValue, string product)
         {
-            var result = ApplicationErrors.NoValidData.AsResult(field);
+            var result = ApplicationErrors.ValueOutOfRange.AsResult(field);
             result.Detail = $"{targetValue}|{currentValue}|{product}";
             return result;
         }
@@ -73,6 +73,162 @@ namespace CRM.Server.Services
         {
             var permissions = await _commonService.HasPermissionsAsync([(short)Permissions.PO.Edit, (short)Permissions.PO.Manage], cancellationToken);
             return (permissions[0], permissions[1]);
+        }
+
+        private string GetPOTitle(string supplierName)
+        {
+            return StringUtils.FormatName(supplierName, 6, 2) + " " + DateTime.Now.ToString("yyyy/MM/dd");
+        }
+
+        /// <summary>
+        /// Copy
+        /// 复制
+        /// </summary>
+        /// <param name="id">Id</param>
+        /// <param name="cancellationToken">Cancellation token</param>
+        /// <returns>Result</returns>
+        public async Task<IActionResult> CopyAsync(long id, CancellationToken cancellationToken = default)
+        {
+            // Permission check
+            if (!await _commonService.HasPermissionAsync((short)Permissions.PO.Add, cancellationToken))
+            {
+                return ApplicationErrors.AccessDenied.AsResult();
+            }
+
+            var orgId = User.OrganizationInt;
+
+            // Read PO
+            var po = await _db.POs(orgId).AsNoTracking()
+                .Where(o => o.Id == id && o.LineDiscount == 0 && o.Discount == 0)
+                .Select(o => new
+                {
+                    o.SellerId,
+                    SellerName = o.Seller.Name,
+                    o.BuyerId,
+                    o.Currency,
+                    o.Culture,
+                    o.PaymentId,
+                    o.PaymentInstruction,
+                    o.DeliveryId,
+                    o.DeliveryInstruction,
+                    o.AddressId,
+                    o.AddressFormatted,
+                    o.ContactId,
+                    o.Amount,
+                    o.TaxAmount,
+                    o.Lines,
+                    o.Items,
+                    o.Kind,
+                    OrderLines = o.OrderLines.Select(l => new
+                    {
+                        l.ProductId,
+                        l.Title,
+                        l.Description,
+                        l.Price,
+                        l.Qty,
+                        l.Amount
+                    }).ToArray()
+                })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (po == null)
+            {
+                return ApplicationErrors.NoId.AsResult();
+            }
+
+            var supplierId = po.SellerId;
+
+            // Check frequency, 30 seconds
+            var now = DateTime.UtcNow.AddSeconds(-30);
+            var hasPO = await _db.POs(orgId).Where(o => o.SellerId == supplierId && o.Creation > now).AnyAsync(cancellationToken);
+            if (hasPO)
+            {
+                return ApplicationErrors.RateLimiting.AsResult();
+            }
+
+            var lineProductIds = po.OrderLines.Select(l => l.ProductId).Distinct();
+
+            var productRQ = new QueryForPurchaseRQ
+            {
+                SupplierId = supplierId,
+                Currency = po.Currency,
+                Culture = po.Culture,
+                Ids = lineProductIds
+            };
+
+            var products = await _productService.QueryForPurchaseAsync(productRQ, true, cancellationToken);
+            if (products == null || lineProductIds.Count() != products.Length)
+            {
+                return ApplicationErrors.DataOutdated.AsResult();
+            }
+
+            var lines = new List<OrderLine>();
+
+            foreach (var l in po.OrderLines)
+            {
+                var product = products.First(p => p.Id == l.ProductId);
+
+                var purchasePrice = _productService.GetPurchasePrice(product);
+
+                var line = new OrderLine
+                {
+                    ProductId = l.ProductId,
+                    Title = l.Title,
+                    Description = l.Description,
+                    OriginalPrice = purchasePrice.GetValueOrDefault(),
+                    CostPrice = l.Price,
+                    Price = l.Price,
+                    Qty = l.Qty,
+                    AssetQty = product.AssetQty.GetValueOrDefault(),
+                    Amount = l.Amount
+                };
+
+                lines.Add(line);
+            }
+
+            var title = GetPOTitle(po.SellerName);
+
+            var newPO = new OrderHeader
+            {
+                CoreOrganizationId = orgId,
+                Kind = po.Kind,
+                SellerId = supplierId,
+                BuyerId = po.BuyerId,
+                Title = title,
+                Culture = po.Culture,
+                Currency = po.Currency,
+                Amount = po.Amount,
+                Lines = po.Lines,
+                Items = po.Items,
+                PaymentId = po.PaymentId,
+                PaymentInstruction = po.PaymentInstruction,
+                DeliveryId = po.DeliveryId,
+                DeliveryInstruction = po.DeliveryInstruction,
+                AddressId = po.AddressId,
+                AddressFormatted = po.AddressFormatted,
+                ContactId = po.ContactId,
+                TaxAmount = po.TaxAmount,
+                UserId = User.Oid,
+
+                OrderLines = lines
+            };
+
+            _db.OrderHeaders.Add(newPO);
+
+            // Save changes
+            await _db.SaveChangesAsync(cancellationToken);
+
+            var newPOId = newPO.Id;
+
+            // Push message
+            var message = new CreatePOMessage
+            {
+                Data = User.CreateMessageData(App.AppId, newPOId, newPO.Title),
+                JsonData = JsonSerializer.Serialize(id, CommonJsonSerializerContext.Default.Int64)
+            };
+            await _queueService.PushAsync(message, CrmJsonSerializerContext.Default.CreatePOMessage, cancellationToken);
+
+            return ActionResult.Succeed(newPOId);
         }
 
         /// <summary>
@@ -107,7 +263,7 @@ namespace CRM.Server.Services
 
             // Check frequency, 30 seconds
             var now = DateTime.UtcNow.AddSeconds(-30);
-            var hasOrder = await _db.POs(orgId).Where(o => o.Creation > now).AnyAsync(cancellationToken);
+            var hasOrder = await _db.POs(orgId).Where(o => o.SellerId == supplierId && o.Creation > now).AnyAsync(cancellationToken);
             if (hasOrder)
             {
                 return ApplicationErrors.RateLimiting.AsResult();
@@ -180,7 +336,7 @@ namespace CRM.Server.Services
                 }
             }
 
-            var title = rq.Title ?? StringUtils.FormatName(supplier.Supplier.Name, 6, 2) + " " + now.ToString("yyyy/MM/dd");
+            var title = rq.Title ?? GetPOTitle(supplier.Supplier.Name);
 
             var lines = new List<OrderLine>();
 
@@ -208,13 +364,12 @@ namespace CRM.Server.Services
                 }
 
                 var purchasePrice = _productService.GetPurchasePrice(product);
+                var price = l.Price ?? purchasePrice ?? 0;
 
-                if (!purchasePrice.HasValue && !l.Price.HasValue)
+                if (l.Price.HasValue && purchasePrice > 0 && (price > 2M * purchasePrice || price < 0.2M * purchasePrice))
                 {
                     return CreateNoValidDataResult(nameof(l.Price), purchasePrice.GetValueOrDefault(), l.Price.GetValueOrDefault(), product.Name);
                 }
-
-                var price = l.Price ?? purchasePrice ?? 0;
 
                 var amount = price * qty;
 
@@ -634,6 +789,43 @@ namespace CRM.Server.Services
                 EndDate = o.EndDate,
                 Creation = o.Creation
             }).ToArrayAsync(cancellationToken);
+        }
+
+        /// <summary>
+        /// Read data for order again
+        /// 读取用于再来一单的数据
+        /// </summary>
+        /// <param name="id">Id</param>
+        /// <param name="cancellationToken">Cancellation token</param>
+        /// <returns>Data</returns>
+        public async Task<POAgainData?> POAgainRead(long id, CancellationToken cancellationToken = default)
+        {
+            // Permission check
+            if (!await _commonService.HasPermissionAsync((short)Permissions.PO.Add, cancellationToken))
+            {
+                return null;
+            }
+
+            var orgId = User.OrganizationInt;
+
+            var po = await _db.POs(orgId).AsNoTracking()
+                 .Where(p => p.Id == id)
+                 .Select(p => new POAgainData
+                 {
+                     SupplierId = p.SellerId,
+                     Currency = p.Currency,
+                     Culture = p.Culture,
+                     Lines = p.OrderLines.Select(l => new POAgainLineData
+                     {
+                         ProductId = l.ProductId,
+                         Title = l.Title,
+                         Description = l.Description,
+                         Price = l.Price,
+                         Qty = l.Qty
+                     }).ToArray()
+                 }).FirstOrDefaultAsync(cancellationToken);
+
+            return po;
         }
 
         /// <summary>
