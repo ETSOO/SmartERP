@@ -566,8 +566,9 @@ export default function AddPO() {
     id: "number"
   });
 
-  const { supplierId } = useSearchParamsEx({
-    supplierId: "number"
+  const { supplierId, poId } = useSearchParamsEx({
+    supplierId: "number",
+    poId: "number"
   });
 
   // Label
@@ -763,7 +764,10 @@ export default function AddPO() {
   };
 
   // Choose supplier
-  const chooseSupplier = (data?: LocalUtils.SupplierQueryData | number) => {
+  const chooseSupplier = (
+    data?: LocalUtils.SupplierQueryData | number,
+    successCallback?: () => Promise<void>
+  ) => {
     if (data == null) {
       data = { supplierId: 0, currency: app.system.getDefaultCurrency() };
     } else if (typeof data === "number") {
@@ -802,7 +806,12 @@ export default function AddPO() {
         }
 
         // Load supplier
-        return await loadSupplier(supplierId, currency, culture);
+        const success = await loadSupplier(supplierId, currency, culture);
+        if (success && successCallback) {
+          await successCallback();
+        }
+
+        return success;
       },
       inputs: <SupplierChooser data={data} />,
       fullScreen: app.smDown
@@ -957,69 +966,126 @@ export default function AddPO() {
     // Already chose a supplier
     if (queryRef.current != null) return;
 
-    // Local storage
-    const data = app.storage.getPersistedObject<LocalUtils.SupplierQueryData>(
-      LocalUtils.PO_SUPPLIER_DATA_KEY
-    );
-    if (data == null || !data.supplierId) {
-      chooseSupplier(supplierId);
-    } else {
-      const { supplierId, currency, culture } = data;
-      loadSupplier(supplierId, currency, culture).then((success) => {
-        if (success) {
-          // Lines
-          const pLines = app.storage.getPersistedObject<LocalUtils.OrderLine[]>(
-            LocalUtils.PO_LINES_DATA_KEY
-          );
-          if (pLines != null && pLines.length > 0) {
-            // Promotions may change
-            app.productApi
-              .queryForPurchase({
-                supplierId,
-                currency,
-                culture,
-                ids: pLines.map((line) => line.productId)
-              })
-              .then((products) => {
-                if (products == null) return;
+    if (poId) {
+      app.poApi.poAgainRead(poId).then((po) => {
+        if (po == null) return;
 
-                const lines: LocalUtils.OrderLine[] = [];
+        const { supplierId, currency, culture } = po;
 
-                for (const line of pLines) {
-                  const product = products.find((p) => p.id === line.productId);
-                  if (product == null) continue;
+        chooseSupplier({ supplierId, currency, culture }, async () => {
+          // Promotions may change
+          const products = await app.productApi.queryForPurchase({
+            supplierId,
+            currency,
+            culture,
+            ids: po.lines.map((line) => line.productId)
+          });
 
-                  const price = line.price;
-                  const amount = price * line.qty;
+          if (products == null) return;
 
-                  const promotions = OrderUtils.calculatePromotions(
-                    product.promotions,
-                    undefined,
-                    {
-                      price,
-                      qty: line.qty
-                    }
-                  );
+          const lines: LocalUtils.OrderLine[] = [];
 
-                  const pamount = promotions.reduce(
-                    (sum, p) => sum + p.amount,
-                    0
-                  );
+          for (const line of po.lines) {
+            const product = products.find((p) => p.id === line.productId);
+            if (product == null) continue;
 
-                  lines.push({
-                    ...line,
-                    price,
-                    amount: amount - pamount,
-                    discount: pamount,
-                    promotions
-                  });
-                }
+            const originalPrice = product.supplierRetailPrice ?? 0;
+            const price = line.price ?? originalPrice;
+            const amount = price * line.qty;
 
-                setPOLines(lines);
-              });
+            const promotions = OrderUtils.calculatePromotions(
+              product.promotions,
+              undefined,
+              {
+                price,
+                qty: line.qty
+              }
+            );
+
+            const pamount = promotions.reduce((sum, p) => sum + p.amount, 0);
+
+            lines.push({
+              id: Utils.newGUID(),
+              originalPrice: originalPrice,
+              title: line.title ?? product.name,
+              ...line,
+              price,
+              amount: amount - pamount,
+              discount: pamount,
+              promotions
+            });
           }
-        }
+
+          setPOLines(lines);
+        });
       });
+    } else {
+      // Local storage
+      const data = app.storage.getPersistedObject<LocalUtils.SupplierQueryData>(
+        LocalUtils.PO_SUPPLIER_DATA_KEY
+      );
+      if (data == null || !data.supplierId) {
+        chooseSupplier(supplierId);
+      } else {
+        const { supplierId, currency, culture } = data;
+        loadSupplier(supplierId, currency, culture).then((success) => {
+          if (success) {
+            // Lines
+            const pLines = app.storage.getPersistedObject<
+              LocalUtils.OrderLine[]
+            >(LocalUtils.PO_LINES_DATA_KEY);
+            if (pLines != null && pLines.length > 0) {
+              // Promotions may change
+              app.productApi
+                .queryForPurchase({
+                  supplierId,
+                  currency,
+                  culture,
+                  ids: pLines.map((line) => line.productId)
+                })
+                .then((products) => {
+                  if (products == null) return;
+
+                  const lines: LocalUtils.OrderLine[] = [];
+
+                  for (const line of pLines) {
+                    const product = products.find(
+                      (p) => p.id === line.productId
+                    );
+                    if (product == null) continue;
+
+                    const price = line.price;
+                    const amount = price * line.qty;
+
+                    const promotions = OrderUtils.calculatePromotions(
+                      product.promotions,
+                      undefined,
+                      {
+                        price,
+                        qty: line.qty
+                      }
+                    );
+
+                    const pamount = promotions.reduce(
+                      (sum, p) => sum + p.amount,
+                      0
+                    );
+
+                    lines.push({
+                      ...line,
+                      price,
+                      amount: amount - pamount,
+                      discount: pamount,
+                      promotions
+                    });
+                  }
+
+                  setPOLines(lines);
+                });
+            }
+          }
+        });
+      }
     }
   }, []);
 
