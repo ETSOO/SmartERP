@@ -169,6 +169,7 @@ namespace CRM.Server
     [JsonSerializable(typeof(OrderPaymentUpdateRQ))]
 
     // Order
+    [JsonSerializable(typeof(OrderAgainData))]
     [JsonSerializable(typeof(OrderDuplicateTestData[]))]
     [JsonSerializable(typeof(OrderListData[]))]
     [JsonSerializable(typeof(OrderListAllData[]))]
@@ -252,6 +253,7 @@ namespace CRM.Server
     [JsonSerializable(typeof(PersonTaskCreateRQ))]
 
     // PO
+    [JsonSerializable(typeof(POAgainData))]
     [JsonSerializable(typeof(POListData[]))]
     [JsonSerializable(typeof(POQueryData[]))]
     [JsonSerializable(typeof(POUpdateReadData))]

@@ -321,7 +321,7 @@ export function PersonData(props: PersonDataProps) {
                   </ButtonLink>
                 )}
                 <ButtonLink
-                  href={`./../../../finance/accounts?personId=${item.id}`}
+                  href={`./../../../system/finance/accounts?personId=${item.id}`}
                   size="small"
                   variant="outlined"
                   startIcon={<CreditCardIcon />}

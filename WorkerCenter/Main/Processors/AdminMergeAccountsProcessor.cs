@@ -35,15 +35,6 @@ namespace WorkerCenter.Main.Processors
             _dbFactory = dbFactory;
         }
 
-        private async Task LogAsync(AdminMergeAccountsMessage message, int userId, int? orgId, CancellationToken cancellationToken)
-        {
-            var data = message.Data;
-            var title = $"{Properties.Resources.AdminMergeAccounts} ({data.TargetName})";
-
-            await using var logDb = await _logDbFactory.CreateDbContextAsync(cancellationToken);
-            await logDb.LogAsync(message, title, userId, orgId, null, cancellationToken);
-        }
-
         protected override async Task ProcessMessageAsync(AdminMergeAccountsMessage message, MessageReceivedProperties properties, CancellationToken cancellationToken)
         {
             // Culture
@@ -67,7 +58,7 @@ namespace WorkerCenter.Main.Processors
             var data = new ActionNoticeData(message.Data,
                 title,
                 action,
-                string.Format(detail, message.MergedUserName, message.SourceUserName, message.Description)
+                string.Format(detail, $"{message.MergedUserName}({message.MergedUserId})", $"{message.SourceUserName}({message.SourceUserId})", message.Description)
             );
 
             var body = await TemplateUtils.BuildActionNoticeAsync(message.Data.Culture, data);

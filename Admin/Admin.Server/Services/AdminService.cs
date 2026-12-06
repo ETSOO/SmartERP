@@ -208,10 +208,9 @@ namespace Admin.Server.Services
             }
 
             // Push message
-            var title = $"{mergedUser.Name} -> {sourceUser.Name}";
             var message = new AdminMergeAccountsMessage
             {
-                Data = User.CreateMessageData(App.AppId, id, title),
+                Data = User.CreateMessageData(App.AppId, id, sourceUser.Name),
                 SourceUserId = id,
                 SourceUserName = sourceUser.Name,
                 MergedUserId = mergedUserId,

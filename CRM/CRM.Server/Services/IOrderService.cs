@@ -10,6 +10,7 @@ namespace CRM.Server.Services
     public interface IOrderService
     {
         Task<(bool IsEdit, bool IsManage)> CheckEditPermissionsAsync(CancellationToken cancellationToken = default);
+        Task<IActionResult> CopyAsync(long id, CancellationToken cancellationToken = default);
         Task<IActionResult> CreateAsync(OrderCreateRQ rq, CancellationToken cancellationToken = default);
         Task<IActionResult> DeleteAsync(long id, CancellationToken cancellationToken = default);
         Task<AppActionData?> DocumentActionAsync(DocumentActionRQ rq, CancellationToken cancellationToken = default);
@@ -17,6 +18,7 @@ namespace CRM.Server.Services
         Task ListAsync(OrderListRQ rq, IBufferWriter<byte> writer, CancellationToken cancellationToken = default);
         Task<OrderListAllData[]> ListAllAsync(OrderListAllRQ rq, CancellationToken cancellationToken = default);
         Task<OrderQueryData[]> QueryAsync(OrderQueryRQ rq, CancellationToken cancellationToken = default);
+        Task<OrderAgainData?> OrderAgainRead(long id, CancellationToken cancellationToken = default);
         Task<OrderViewData?> ReadAsync(long id, CancellationToken cancellationToken = default);
         Task<IActionResult> RecalculateAsync(long id, bool checkPermission, CancellationToken cancellationToken = default);
         Task<AppActionData?> ReportActionAsync(CancellationToken cancellationToken = default);

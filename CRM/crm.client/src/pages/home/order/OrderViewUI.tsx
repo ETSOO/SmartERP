@@ -21,6 +21,7 @@ import CelebrationIcon from "@mui/icons-material/Celebration";
 import EditIcon from "@mui/icons-material/Edit";
 import AddIcon from "@mui/icons-material/Add";
 import CalculateIcon from "@mui/icons-material/Calculate";
+import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import PointOfSaleIcon from "@mui/icons-material/PointOfSale";
 import { EntityStatus } from "@etsoo/appscript";
 import Button from "@mui/material/Button";
@@ -28,6 +29,7 @@ import Typography from "@mui/material/Typography";
 import { OrderUIUtils } from "./OrderUIUtils";
 import { DocumentGeneratorButton } from "../../../components/DocumentGeneratorButton";
 import { DocumentKind } from "@etsoo/smarterp-core";
+import { useNavigate } from "react-router-dom";
 
 export type OrderViewUIProps = {
   data: OrderViewData;
@@ -38,12 +40,17 @@ export function OrderViewUI(props: OrderViewUIProps) {
   // Destruct
   const { data, refresh } = props;
 
+  // Navigate
+  const navigate = useNavigate();
+
   const labels = app.getLabels(
     "addOrderLine",
     "confirmAction",
+    "copyOrder",
     "description",
     "edit",
     "financeTransactionKindCollect",
+    "orderAgain",
     "promotions",
     "recalculate"
   );
@@ -54,6 +61,7 @@ export function OrderViewUI(props: OrderViewUIProps) {
     app.formatMoney(amount, undefined, moneyProps);
 
   const editable = app.owns(Permissions.Order.Edit);
+  const hasAdd = app.owns(Permissions.Order.Add);
 
   return (
     <ViewContainer
@@ -262,6 +270,41 @@ export function OrderViewUI(props: OrderViewUIProps) {
                     {labels.financeTransactionKindCollect}
                   </ButtonLink>
                 )}
+              {hasAdd && item.discount === 0 && item.lineDiscount === 0 && (
+                <Button
+                  startIcon={<ContentCopyIcon />}
+                  variant="outlined"
+                  onClick={() => {
+                    app.notifier.confirm(
+                      labels.confirmAction.format(labels.copyOrder),
+                      undefined,
+                      async (ok) => {
+                        if (!ok) return;
+
+                        const result = await app.orderApi.copy(item.id);
+                        if (result == null) return;
+
+                        if (result.ok && result.data?.id) {
+                          navigate(`./../${result.data.id}`);
+                          return;
+                        }
+
+                        app.alertResult(result);
+                      }
+                    );
+                  }}
+                >
+                  {labels.copyOrder}
+                </Button>
+              )}
+              {hasAdd && (
+                <ButtonLink
+                  variant="contained"
+                  href={`./../../add?orderId=${item.id}`}
+                >
+                  {labels.orderAgain}
+                </ButtonLink>
+              )}
               {app.owns(Permissions.Order.Document) && (
                 <DocumentGeneratorButton
                   action={(id, targetId) =>

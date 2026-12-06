@@ -4,6 +4,7 @@ using com.etsoo.CoreFramework.Models;
 using com.etsoo.CoreFramework.User;
 using com.etsoo.Database;
 using com.etsoo.Utils.Actions;
+using com.etsoo.Utils.Serialization;
 using com.etsoo.Utils.String;
 using CRM.Server.Application;
 using CRM.Server.Dto;
@@ -60,7 +61,7 @@ namespace CRM.Server.Services
 
         IActionResult CreateNoValidDataResult(string field, decimal targetValue, decimal currentValue, string product)
         {
-            var result = ApplicationErrors.NoValidData.AsResult(field);
+            var result = ApplicationErrors.ValueOutOfRange.AsResult(field);
             result.Detail = $"{targetValue}|{currentValue}|{product}";
             return result;
         }
@@ -75,6 +76,160 @@ namespace CRM.Server.Services
         {
             var permissions = await _commonService.HasPermissionsAsync([(short)Permissions.Order.Edit, (short)Permissions.Order.Manage], cancellationToken);
             return (permissions[0], permissions[1]);
+        }
+
+        private string GetOrderTitle(string customerName)
+        {
+            return StringUtils.FormatName(customerName, 6, 2) + " " + DateTime.Now.ToString("yyyy/MM/dd");
+        }
+
+        /// <summary>
+        /// Copy
+        /// 复制
+        /// </summary>
+        /// <param name="id">Id</param>
+        /// <param name="cancellationToken">Cancellation token</param>
+        /// <returns>Result</returns>
+        public async Task<IActionResult> CopyAsync(long id, CancellationToken cancellationToken = default)
+        {
+            // Permission check
+            if (!await _commonService.HasPermissionAsync((short)Permissions.Order.Add, cancellationToken))
+            {
+                return ApplicationErrors.AccessDenied.AsResult();
+            }
+
+            var orgId = User.OrganizationInt;
+
+            // Read order
+            var order = await _db.Orders(orgId).AsNoTracking()
+                .Where(o => o.Id == id && o.LineDiscount == 0 && o.Discount == 0)
+                .Select(o => new
+                {
+                    o.SellerId,
+                    o.BuyerId,
+                    BuyerName = o.Buyer.Name,
+                    o.Currency,
+                    o.Culture,
+                    o.PaymentId,
+                    o.PaymentInstruction,
+                    o.DeliveryId,
+                    o.DeliveryInstruction,
+                    o.AddressId,
+                    o.AddressFormatted,
+                    o.ContactId,
+                    o.Amount,
+                    o.TaxAmount,
+                    o.Lines,
+                    o.Items,
+                    o.Kind,
+                    OrderLines = o.OrderLines.Select(l => new
+                    {
+                        l.ProductId,
+                        l.Title,
+                        l.Description,
+                        l.Price,
+                        l.Qty,
+                        l.Amount
+                    }).ToArray()
+                })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (order == null)
+            {
+                return ApplicationErrors.NoId.AsResult();
+            }
+
+            var customerId = order.BuyerId;
+
+            // Check frequency, 30 seconds
+            var now = DateTime.UtcNow.AddSeconds(-30);
+            var hasOrder = await _db.Orders(orgId).Where(o => o.BuyerId == customerId && o.Creation > now).AnyAsync(cancellationToken);
+            if (hasOrder)
+            {
+                return ApplicationErrors.RateLimiting.AsResult();
+            }
+
+            var lineProductIds = order.OrderLines.Select(l => l.ProductId).Distinct();
+
+            var productRQ = new QueryForSaleRQ
+            {
+                CustomerId = customerId,
+                Currency = order.Currency,
+                Culture = order.Culture,
+                Ids = lineProductIds
+            };
+
+            var products = await _productService.QueryForSaleAsync(productRQ, true, cancellationToken);
+            if (products == null || lineProductIds.Count() != products.Length)
+            {
+                return ApplicationErrors.DataOutdated.AsResult();
+            }
+
+            var lines = new List<OrderLine>();
+
+            foreach (var l in order.OrderLines)
+            {
+                var product = products.First(p => p.Id == l.ProductId);
+
+                var line = new OrderLine
+                {
+                    ProductId = l.ProductId,
+                    Title = l.Title,
+                    Description = l.Description,
+                    OriginalPrice = product.RetailPrice,
+                    CostPrice = product.CostPrice ?? 0,
+                    Price = l.Price,
+                    Qty = l.Qty,
+                    AssetQty = product.AssetQty.GetValueOrDefault(),
+                    Amount = l.Amount
+                };
+
+                lines.Add(line);
+            }
+
+            var title = GetOrderTitle(order.BuyerName);
+
+            var newOrder = new OrderHeader
+            {
+                CoreOrganizationId = orgId,
+                Kind = order.Kind,
+                SellerId = order.SellerId,
+                BuyerId = customerId,
+                Title = title,
+                Culture = order.Culture,
+                Currency = order.Currency,
+                Amount = order.Amount,
+                Lines = order.Lines,
+                Items = order.Items,
+                PaymentId = order.PaymentId,
+                PaymentInstruction = order.PaymentInstruction,
+                DeliveryId = order.DeliveryId,
+                DeliveryInstruction = order.DeliveryInstruction,
+                AddressId = order.AddressId,
+                AddressFormatted = order.AddressFormatted,
+                ContactId = order.ContactId,
+                TaxAmount = order.TaxAmount,
+                UserId = User.Oid,
+
+                OrderLines = lines
+            };
+
+            _db.OrderHeaders.Add(newOrder);
+
+            // Save changes
+            await _db.SaveChangesAsync(cancellationToken);
+
+            var newOrderId = newOrder.Id;
+
+            // Push message
+            var message = new CreateOrderMessage
+            {
+                Data = User.CreateMessageData(App.AppId, newOrderId, newOrder.Title),
+                JsonData = JsonSerializer.Serialize(id, CommonJsonSerializerContext.Default.Int64)
+            };
+            await _queueService.PushAsync(message, CrmJsonSerializerContext.Default.CreateOrderMessage, cancellationToken);
+
+            return ActionResult.Succeed(newOrderId);
         }
 
         /// <summary>
@@ -109,7 +264,7 @@ namespace CRM.Server.Services
 
             // Check frequency, 30 seconds
             var now = DateTime.UtcNow.AddSeconds(-30);
-            var hasOrder = await _db.Orders(orgId).Where(o => o.Creation > now).AnyAsync(cancellationToken);
+            var hasOrder = await _db.Orders(orgId).Where(o => o.BuyerId == customerId && o.Creation > now).AnyAsync(cancellationToken);
             if (hasOrder)
             {
                 return ApplicationErrors.RateLimiting.AsResult();
@@ -181,7 +336,7 @@ namespace CRM.Server.Services
                 }
             }
 
-            var title = rq.Title ?? StringUtils.FormatName(customer.Customer.Name, 6, 2) + " " + now.ToString("yyyy/MM/dd");
+            var title = rq.Title ?? GetOrderTitle(customer.Customer.Name);
 
             var lines = new List<OrderLine>();
 
@@ -210,9 +365,10 @@ namespace CRM.Server.Services
                     return qtyResult;
                 }
 
-                var price = _productService.GetSalePrice(product);
+                var openPrice = _productService.GetSalePrice(product);
+                var price = l.Price ?? openPrice;
 
-                if (l.Price.HasValue && l.Price.Value != price)
+                if (l.Price.HasValue && (price > 2M * openPrice || price < 0.2M * openPrice))
                 {
                     return CreateNoValidDataResult(nameof(l.Price), price, l.Price.Value, product.Name);
                 }
@@ -778,6 +934,43 @@ namespace CRM.Server.Services
                 EndDate = o.EndDate,
                 Creation = o.Creation
             }).ToArrayAsync(cancellationToken);
+        }
+
+        /// <summary>
+        /// Read data for order again
+        /// 读取用于再来一单的数据
+        /// </summary>
+        /// <param name="id">Id</param>
+        /// <param name="cancellationToken">Cancellation token</param>
+        /// <returns>Data</returns>
+        public async Task<OrderAgainData?> OrderAgainRead(long id, CancellationToken cancellationToken = default)
+        {
+            // Permission check
+            if (!await _commonService.HasPermissionAsync((short)Permissions.Order.Add, cancellationToken))
+            {
+                return null;
+            }
+
+            var orgId = User.OrganizationInt;
+
+            var order = await _db.Orders(orgId).AsNoTracking()
+                 .Where(p => p.Id == id)
+                 .Select(p => new OrderAgainData
+                 {
+                     CustomerId = p.BuyerId,
+                     Currency = p.Currency,
+                     Culture = p.Culture,
+                     Lines = p.OrderLines.Select(l => new OrderAgainLineData
+                     {
+                         ProductId = l.ProductId,
+                         Title = l.Title,
+                         Description = l.Description,
+                         Price = l.Price,
+                         Qty = l.Qty
+                     }).ToArray()
+                 }).FirstOrDefaultAsync(cancellationToken);
+
+            return order;
         }
 
         /// <summary>
