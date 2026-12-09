@@ -844,6 +844,7 @@ namespace CRM.Server.Services
             {
                 Data = User.CreateMessageData(App.AppId, id, item.Title),
                 Kind = item.Kind,
+                OrderId = item.OrderId,
                 IsLast = isLast,
                 JsonData = jsonData
             };

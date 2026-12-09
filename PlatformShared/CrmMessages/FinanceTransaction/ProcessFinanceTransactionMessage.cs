@@ -19,6 +19,12 @@ namespace PlatformShared.CrmMessages.FinanceTransaction
         public FinanceTransactionKind Kind { get; init; }
 
         /// <summary>
+        /// Order id related
+        /// 关联的订单/采购编号
+        /// </summary>
+        public long? OrderId { get; set; }
+
+        /// <summary>
         /// Is last transaction
         /// 是否为最后的交易
         /// </summary>
