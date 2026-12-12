@@ -150,10 +150,12 @@ namespace CRM.Server.Services
             var id = profile.Id;
 
             // Push message
+            rq.Auth = rq.Auth.FormatForLog();
+            var jsonData = JsonSerializer.Serialize(rq, MyJsonSerializerContext.Default.PersonProfileCreateRQ);
             var message = new CreatePersonProfileMessage
             {
                 Data = User.CreateMessageData(App.AppId, id, profile.Title),
-                JsonData = JsonSerializer.Serialize(rq, MyJsonSerializerContext.Default.PersonProfileCreateRQ)
+                JsonData = jsonData
             };
             await _queueService.PushAsync(message, CrmJsonSerializerContext.Default.CreatePersonProfileMessage, cancellationToken);
 
@@ -337,10 +339,12 @@ namespace CRM.Server.Services
             var id = link.Id;
 
             // Push message
+            rq.Auth = rq.Auth.FormatForLog();
+            var jsonData = JsonSerializer.Serialize(rq, MyJsonSerializerContext.Default.PersonProfileLinkCreateRQ);
             var message = new CreatePersonProfileLinkMessage
             {
                 Data = User.CreateMessageData(App.AppId, id, link.Content),
-                JsonData = JsonSerializer.Serialize(rq, MyJsonSerializerContext.Default.PersonProfileLinkCreateRQ)
+                JsonData = jsonData
             };
             await _queueService.PushAsync(message, CrmJsonSerializerContext.Default.CreatePersonProfileLinkMessage, cancellationToken);
 
@@ -819,6 +823,7 @@ namespace CRM.Server.Services
             var task1 = _db.SaveChangesAsync(cancellationToken);
 
             // Push message
+            rq.Auth = rq.Auth.FormatForLog();
             var message = new UpdatePersonProfileMessage
             {
                 Data = User.CreateMessageData(App.AppId, rq.Id, profile.Title),
@@ -901,6 +906,7 @@ namespace CRM.Server.Services
             var task1 = _db.SaveChangesAsync(cancellationToken);
 
             // Push message
+            rq.Auth = rq.Auth.FormatForLog();
             var message = new UpdatePersonProfileLinkMessage
             {
                 Data = User.CreateMessageData(App.AppId, rq.Id, link.Content),

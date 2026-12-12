@@ -18,7 +18,7 @@ namespace CRM.Server.RQ.PersonProfile
         /// Token auth data
         /// 令牌认证数据
         /// </summary>
-        public required TokenAuthRQ Auth { get; init; }
+        public required TokenAuthRQ Auth { get; set; }
 
         /// <summary>
         /// Person id
