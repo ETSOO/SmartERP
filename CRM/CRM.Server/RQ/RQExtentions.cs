@@ -1,5 +1,7 @@
-﻿using com.etsoo.CoreFramework.Application;
+﻿using com.etsoo.ApiModel.RQ.SmartERP;
+using com.etsoo.CoreFramework.Application;
 using com.etsoo.Utils.Actions;
+using com.etsoo.Utils.String;
 using com.etsoo.WebUtils.Attributes;
 using CRM.Server.Dto.Stock;
 using CRM.Server.RQ.PersonAddress;
@@ -92,6 +94,17 @@ namespace CRM.Server.RQ
                 Provider = rq.Provider,
                 ParentId = rq.ParentId
             };
+        }
+
+        /// <summary>
+        /// Format TokenAuthRQ for log serialization
+        /// 格式化 TokenAuthRQ 用于日志序列化
+        /// </summary>
+        /// <param name="rq">Origianl request</param>
+        /// <returns>Formatted request</returns>
+        public static TokenAuthRQ FormatForLog(this TokenAuthRQ rq)
+        {
+            return rq with { AccessToken = StringUtils.HideData(rq.AccessToken) };
         }
 
         /// <summary>
